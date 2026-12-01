@@ -1,0 +1,265 @@
+---
+layout: default
+title: Publications | LuCer Lab
+---
+
+<h1>Research &amp; Selected Publications</h1>
+
+<p>
+  Below is a list of peer-reviewed publications retrieved via Crossref. Use the controls below the list to browse 10 entries per page.
+</p>
+
+<div id="publications-status">Loading publications...</div>
+<ul id="publications-list" class="pub-list"></ul>
+<nav id="publications-pagination" class="pagination" aria-label="Publications pagination"></nav>
+
+<script>
+(function () {
+  const rawDois = {{ site.data.publications | jsonify }} || [];
+  const PAGE_SIZE = 10;
+  const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+  const POLITE_EMAIL = "lcerdan@iqf.csic.es";
+
+  const statusEl = document.getElementById("publications-status");
+  const listEl = document.getElementById("publications-list");
+  const pagerEl = document.getElementById("publications-pagination");
+
+  let publications = [];
+  let currentPage = 1;
+
+  function cleanDoi(input) {
+    if (!input || typeof input !== "string") return "";
+    return input
+      .trim()
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+      .replace(/^doi:\s*/i, "");
+  }
+
+  function stripHtml(str) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = str || "";
+    return (tmp.textContent || tmp.innerText || "").trim();
+  }
+
+  function formatAuthors(authors) {
+    if (!Array.isArray(authors) || authors.length === 0) return "";
+    const formatted = authors.map((a) => {
+      const given = a.given ? a.given.trim() : "";
+      const family = a.family ? a.family.trim() : "";
+      if (given && family) {
+        const initials = given
+          .split(/\s+/)
+          .map((part) => part.charAt(0).toUpperCase() + ".")
+          .join(" ");
+        return `${family}, ${initials}`;
+      }
+      return family || given;
+    }).filter(Boolean);
+
+    if (formatted.length > 8) {
+      return `${formatted.slice(0, 7).join("; ")}; …; ${formatted[formatted.length - 1]}`;
+    }
+    return formatted.join("; ");
+  }
+
+  function parseCrossRefItem(data, doi) {
+    const msg = data && data.message ? data.message : {};
+    const title = Array.isArray(msg.title) && msg.title.length > 0
+      ? stripHtml(msg.title[0])
+      : doi;
+
+    const venue = Array.isArray(msg["container-title"]) && msg["container-title"].length > 0
+      ? msg["container-title"][0]
+      : (Array.isArray(msg.publisher) && msg.publisher.length > 0 ? msg.publisher[0] : "");
+
+    const dateParts =
+      (msg["published-print"] && msg["published-print"]["date-parts"] && msg["published-print"]["date-parts"][0]) ||
+      (msg["published-online"] && msg["published-online"]["date-parts"] && msg["published-online"]["date-parts"][0]) ||
+      (msg.issued && msg.issued["date-parts"] && msg.issued["date-parts"][0]) ||
+      [];
+    const year = dateParts[0] ? String(dateParts[0]) : "";
+
+    const volume = msg.volume ? `vol. ${msg.volume}` : "";
+    const page = msg.page ? `pp. ${msg.page}` : "";
+    const details = [venue, [volume, page].filter(Boolean).join(", "), year ? `(${year})` : ""]
+      .filter(Boolean)
+      .join(" ");
+
+    return {
+      doi,
+      url: `https://doi.org/${encodeURIComponent(doi)}`,
+      title,
+      authors: formatAuthors(msg.author),
+      venueText: details
+    };
+  }
+
+  function readCache(doi) {
+    try {
+      const raw = localStorage.getItem("crossref_pub_" + doi);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
+      return parsed.item;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeCache(doi, item) {
+    try {
+      localStorage.setItem(
+        "crossref_pub_" + doi,
+        JSON.stringify({ savedAt: Date.now(), item })
+      );
+    } catch (_) {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+
+  async function fetchOneDoi(doi) {
+    const cached = readCache(doi);
+    if (cached) return cached;
+
+    const query = POLITE_EMAIL
+      ? `?mailto=${encodeURIComponent(POLITE_EMAIL)}`
+      : "";
+    const endpoint = `https://api.crossref.org/works/${encodeURIComponent(doi)}${query}`;
+
+    try {
+      const resp = await fetch(endpoint);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const json = await resp.json();
+      const item = parseCrossRefItem(json, doi);
+      writeCache(doi, item);
+      return item;
+    } catch (_) {
+      return {
+        doi,
+        url: `https://doi.org/${encodeURIComponent(doi)}`,
+        title: `Publication (${doi})`,
+        authors: "",
+        venueText: "Metadata unavailable; view record via DOI link."
+      };
+    }
+  }
+
+  function renderPage(page) {
+    const totalPages = Math.max(1, Math.ceil(publications.length / PAGE_SIZE));
+    currentPage = Math.min(Math.max(1, page), totalPages);
+
+    const start = (currentPage - 1) * PAGE_SIZE;
+    const end = Math.min(start + PAGE_SIZE, publications.length);
+    const slice = publications.slice(start, end);
+
+    listEl.innerHTML = "";
+    slice.forEach((pub) => {
+      const li = document.createElement("li");
+      li.className = "pub-item";
+
+      const titleEl = document.createElement("span");
+      titleEl.className = "pub-title";
+      const linkEl = document.createElement("a");
+      linkEl.href = pub.url;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      linkEl.textContent = pub.title;
+      titleEl.appendChild(linkEl);
+      li.appendChild(titleEl);
+
+      if (pub.authors) {
+        const authorsEl = document.createElement("span");
+        authorsEl.className = "pub-authors";
+        authorsEl.textContent = pub.authors;
+        li.appendChild(authorsEl);
+      }
+
+      if (pub.venueText) {
+        const venueEl = document.createElement("span");
+        venueEl.className = "pub-venue";
+        venueEl.textContent = pub.venueText;
+        li.appendChild(venueEl);
+      }
+
+      const doiEl = document.createElement("a");
+      doiEl.className = "pub-doi";
+      doiEl.href = pub.url;
+      doiEl.target = "_blank";
+      doiEl.rel = "noopener noreferrer";
+      doiEl.textContent = `doi:${pub.doi}`;
+      li.appendChild(doiEl);
+
+      listEl.appendChild(li);
+    });
+
+    statusEl.textContent = publications.length === 0
+      ? "No publications listed yet."
+      : `Showing ${start + 1}–${end} of ${publications.length} publications (Page ${currentPage} of ${totalPages})`;
+
+    renderPagination(totalPages);
+  }
+
+  function renderPagination(totalPages) {
+    pagerEl.innerHTML = "";
+    if (totalPages <= 1) return;
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.textContent = "Previous";
+    prevBtn.disabled = currentPage === 1;
+    prevBtn.addEventListener("click", () => {
+      renderPage(currentPage - 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    pagerEl.appendChild(prevBtn);
+
+    for (let p = 1; p <= totalPages; p++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = String(p);
+      if (p === currentPage) btn.className = "active";
+      btn.addEventListener("click", () => {
+        renderPage(p);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      pagerEl.appendChild(btn);
+    }
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.textContent = "Next";
+    nextBtn.disabled = currentPage === totalPages;
+    nextBtn.addEventListener("click", () => {
+      renderPage(currentPage + 1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    pagerEl.appendChild(nextBtn);
+  }
+
+  async function init() {
+    const dois = rawDois.map(cleanDoi).filter(Boolean);
+    if (dois.length === 0) {
+      statusEl.textContent = "No DOIs found in _data/publications.yml.";
+      return;
+    }
+
+    // Fetch in small batches so ~60 requests don't overwhelm the browser at once
+    const BATCH_SIZE = 8;
+    const results = new Array(dois.length);
+
+    for (let i = 0; i < dois.length; i += BATCH_SIZE) {
+      const batch = dois.slice(i, i + BATCH_SIZE);
+      statusEl.textContent = `Loading publication metadata (${Math.min(i + batch.length, dois.length)} of ${dois.length})...`;
+      const batchItems = await Promise.all(batch.map((doi) => fetchOneDoi(doi)));
+      batchItems.forEach((item, idx) => {
+        results[i + idx] = item;
+      });
+    }
+
+    publications = results;
+    renderPage(1);
+  }
+
+  init();
+})();
+</script>
