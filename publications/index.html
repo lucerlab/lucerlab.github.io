@@ -14,6 +14,7 @@ title: Publications | LuCer Lab
 <ul id="publications-list" class="pub-list"></ul>
 <nav id="publications-pagination" class="pagination" aria-label="Publications pagination"></nav>
 
+<script src="https://d1bxh8uas1mnw7.cloudfront.net/assets/embed.js"></script>
 <script>
 (function () {
   const rawDois = {{ site.data.publications | jsonify }} || [];
@@ -158,7 +159,10 @@ title: Publications | LuCer Lab
       const li = document.createElement("li");
       li.className = "pub-item";
 
-      const titleEl = document.createElement("span");
+      const contentEl = document.createElement("div");
+      contentEl.className = "pub-content";
+
+      const titleEl = document.createElement("div");
       titleEl.className = "pub-title";
       const linkEl = document.createElement("a");
       linkEl.href = pub.url;
@@ -166,30 +170,31 @@ title: Publications | LuCer Lab
       linkEl.rel = "noopener noreferrer";
       linkEl.textContent = pub.title;
       titleEl.appendChild(linkEl);
-      li.appendChild(titleEl);
+      contentEl.appendChild(titleEl);
 
       if (pub.authors) {
-        const authorsEl = document.createElement("span");
+        const authorsEl = document.createElement("div");
         authorsEl.className = "pub-authors";
         authorsEl.textContent = pub.authors;
-        li.appendChild(authorsEl);
+        contentEl.appendChild(authorsEl);
       }
 
       if (pub.venueText) {
-        const venueEl = document.createElement("span");
+        const venueEl = document.createElement("div");
         venueEl.className = "pub-venue";
         venueEl.textContent = pub.venueText;
-        li.appendChild(venueEl);
+        contentEl.appendChild(venueEl);
       }
 
-      const doiEl = document.createElement("a");
-      doiEl.className = "pub-doi";
-      doiEl.href = pub.url;
-      doiEl.target = "_blank";
-      doiEl.rel = "noopener noreferrer";
-      doiEl.textContent = `doi:${pub.doi}`;
-      li.appendChild(doiEl);
+      const badgeEl = document.createElement("div");
+      badgeEl.className = "altmetric-embed pub-badge";
+      badgeEl.setAttribute("data-badge-type", "donut");
+      badgeEl.setAttribute("data-badge-popover", "left");
+      badgeEl.setAttribute("data-doi", pub.doi);
+      badgeEl.setAttribute("data-hide-no-mentions", "true");
 
+      li.appendChild(contentEl);
+      li.appendChild(badgeEl);
       listEl.appendChild(li);
     });
 
@@ -198,6 +203,10 @@ title: Publications | LuCer Lab
       : `Showing ${start + 1}–${end} of ${publications.length} publications (Page ${currentPage} of ${totalPages})`;
 
     renderPagination(totalPages);
+
+    if (typeof window._altmetric_embed_init === "function") {
+      window._altmetric_embed_init();
+    }
   }
 
   function renderPagination(totalPages) {
