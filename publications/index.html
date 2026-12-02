@@ -21,6 +21,9 @@ title: Publications | LuCer Lab
   const PAGE_SIZE = 10;
   const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
   const POLITE_EMAIL = "lcerdan@iqf.csic.es";
+  const BATCH_SIZE = 5;
+  const BATCH_DELAY_MS = 180;
+  const RETRY_DELAY_MS = 600;
 
   const statusEl = document.getElementById("publications-status");
   const listEl = document.getElementById("publications-list");
@@ -28,6 +31,10 @@ title: Publications | LuCer Lab
 
   let publications = [];
   let currentPage = 1;
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
 
   function cleanDoi(input) {
     if (!input || typeof input !== "string") return "";
@@ -119,6 +126,19 @@ title: Publications | LuCer Lab
     }
   }
 
+  async function fetchJsonWithRetry(url, retries = 1) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return await resp.json();
+      } catch (err) {
+        if (attempt === retries) throw err;
+        await sleep(RETRY_DELAY_MS);
+      }
+    }
+  }
+
   async function fetchOneDoi(doi) {
     const cached = readCache(doi);
     if (cached) return cached;
@@ -129,9 +149,7 @@ title: Publications | LuCer Lab
     const endpoint = `https://api.crossref.org/works/${encodeURIComponent(doi)}${query}`;
 
     try {
-      const resp = await fetch(endpoint);
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      const json = await resp.json();
+      const json = await fetchJsonWithRetry(endpoint, 1);
       const item = parseCrossRefItem(json, doi);
       writeCache(doi, item);
       return item;
@@ -253,8 +271,6 @@ title: Publications | LuCer Lab
       return;
     }
 
-    // Fetch in small batches so ~60 requests don't overwhelm the browser at once
-    const BATCH_SIZE = 8;
     const results = new Array(dois.length);
 
     for (let i = 0; i < dois.length; i += BATCH_SIZE) {
@@ -264,6 +280,10 @@ title: Publications | LuCer Lab
       batchItems.forEach((item, idx) => {
         results[i + idx] = item;
       });
+
+      if (i + BATCH_SIZE < dois.length) {
+        await sleep(BATCH_DELAY_MS);
+      }
     }
 
     publications = results;
