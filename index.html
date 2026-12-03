@@ -30,4 +30,177 @@ title: LuCer Lab
       <strong>Computational materials science:</strong> I employ first-principles excited-state quantum chemistry, rate equation modeling, and machine learning to simulate electronic spectra and predict optical and lasing properties, alongside interdisciplinary applications in planetary science and astrophysics.
     </li>
   </ul>
+
+  <h2>Recent Publications</h2>
+  <ul id="recent-publications-list" class="pub-list"></ul>
+  <p class="recent-pubs-more">
+    <a href="{{ '/research' | relative_url }}">View all publications &rarr;</a>
+  </p>
 </div><!-- /.blurb -->
+
+<script>
+(function () {
+  const recentRaw = {{ site.data.publications | slice: 0, 2 | jsonify }} || [];
+  const CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 14;
+  const POLITE_EMAIL = "lcerdan@iqf.csic.es";
+  const listEl = document.getElementById("recent-publications-list");
+
+  function cleanDoi(input) {
+    if (!input || typeof input !== "string") return "";
+    return input
+      .trim()
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+      .replace(/^doi:\s*/i, "");
+  }
+
+  function stripHtml(str) {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = str || "";
+    return (tmp.textContent || tmp.innerText || "").trim();
+  }
+
+  function formatAuthors(authors) {
+    if (!Array.isArray(authors) || authors.length === 0) return "";
+    const formatted = authors.map((a) => {
+      const given = a.given ? a.given.trim() : "";
+      const family = a.family ? a.family.trim() : "";
+      if (given && family) {
+        const initials = given
+          .split(/\s+/)
+          .map((part) => part.charAt(0).toUpperCase() + ".")
+          .join(" ");
+        return `${family}, ${initials}`;
+      }
+      return family || given;
+    }).filter(Boolean);
+
+    if (formatted.length > 8) {
+      return `${formatted.slice(0, 7).join("; ")}; …; ${formatted[formatted.length - 1]}`;
+    }
+    return formatted.join("; ");
+  }
+
+  function parseCrossRefItem(data, doi) {
+    const msg = data && data.message ? data.message : {};
+    const title = Array.isArray(msg.title) && msg.title.length > 0
+      ? stripHtml(msg.title[0])
+      : doi;
+
+    const venue = Array.isArray(msg["container-title"]) && msg["container-title"].length > 0
+      ? msg["container-title"][0]
+      : (Array.isArray(msg.publisher) && msg.publisher.length > 0 ? msg.publisher[0] : "");
+
+    const dateParts =
+      (msg["published-print"] && msg["published-print"]["date-parts"] && msg["published-print"]["date-parts"][0]) ||
+      (msg["published-online"] && msg["published-online"]["date-parts"] && msg["published-online"]["date-parts"][0]) ||
+      (msg.issued && msg.issued["date-parts"] && msg.issued["date-parts"][0]) ||
+      [];
+    const year = dateParts[0] ? String(dateParts[0]) : "";
+
+    const volume = msg.volume ? `vol. ${msg.volume}` : "";
+    const page = msg.page ? `pp. ${msg.page}` : "";
+    const details = [venue, [volume, page].filter(Boolean).join(", "), year ? `(${year})` : ""]
+      .filter(Boolean)
+      .join(" ");
+
+    return {
+      doi,
+      url: `https://doi.org/${encodeURIComponent(doi)}`,
+      title,
+      authors: formatAuthors(msg.author),
+      venueText: details
+    };
+  }
+
+  function readCache(doi) {
+    try {
+      const raw = localStorage.getItem("crossref_pub_" + doi);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
+      return parsed.item;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeCache(doi, item) {
+    try {
+      localStorage.setItem(
+        "crossref_pub_" + doi,
+        JSON.stringify({ savedAt: Date.now(), item })
+      );
+    } catch (_) {}
+  }
+
+  async function fetchOneDoi(doi) {
+    const cached = readCache(doi);
+    if (cached) return cached;
+
+    const query = POLITE_EMAIL ? `?mailto=${encodeURIComponent(POLITE_EMAIL)}` : "";
+    const endpoint = `https://api.crossref.org/works/${encodeURIComponent(doi)}${query}`;
+
+    try {
+      const resp = await fetch(endpoint);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const json = await resp.json();
+      const item = parseCrossRefItem(json, doi);
+      writeCache(doi, item);
+      return item;
+    } catch (_) {
+      return {
+        doi,
+        url: `https://doi.org/${encodeURIComponent(doi)}`,
+        title: `Publication (${doi})`,
+        authors: "",
+        venueText: "Metadata unavailable; view record via DOI link."
+      };
+    }
+  }
+
+  async function initRecent() {
+    const dois = recentRaw.map(cleanDoi).filter(Boolean);
+    if (!listEl || dois.length === 0) return;
+
+    const items = await Promise.all(dois.map(fetchOneDoi));
+    listEl.innerHTML = "";
+
+    items.forEach((pub) => {
+      const li = document.createElement("li");
+      li.className = "pub-item";
+
+      const contentEl = document.createElement("div");
+      contentEl.className = "pub-content";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "pub-title";
+      const linkEl = document.createElement("a");
+      linkEl.href = pub.url;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      linkEl.textContent = pub.title;
+      titleEl.appendChild(linkEl);
+      contentEl.appendChild(titleEl);
+
+      if (pub.authors) {
+        const authorsEl = document.createElement("div");
+        authorsEl.className = "pub-authors";
+        authorsEl.textContent = pub.authors;
+        contentEl.appendChild(authorsEl);
+      }
+
+      if (pub.venueText) {
+        const venueEl = document.createElement("div");
+        venueEl.className = "pub-venue";
+        venueEl.textContent = pub.venueText;
+        contentEl.appendChild(venueEl);
+      }
+
+      li.appendChild(contentEl);
+      listEl.appendChild(li);
+    });
+  }
+
+  initRecent();
+})();
+</script>
